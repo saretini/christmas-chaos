@@ -1,73 +1,899 @@
-<!doctype html>
+
+<!DOCTYPE html>
 <html lang="es">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Christmas Chaos — Mobile Co-op Prototype</title>
-<style>
-:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#101522;color:#f7f2e8;font-family:system-ui,Arial;overflow:hidden;touch-action:none}
-#app{height:100dvh;display:flex;flex-direction:column;max-width:900px;margin:auto;padding:10px;gap:8px}
-header{display:flex;justify-content:space-between;align-items:center;gap:8px}h1{font-size:clamp(17px,4vw,24px);margin:0;color:#ffd98b}small{color:#b8c1d3}
-.panel{background:#1a2435;border:1px solid #34445e;border-radius:12px;padding:10px}
-#connect{display:flex;gap:8px;flex-wrap:wrap;align-items:center}input,button{font:inherit;border-radius:9px;border:1px solid #526580;padding:10px;background:#26364d;color:white}button{background:#8a4c32;border:0;font-weight:700}button:disabled{opacity:.45}
-#status{font-size:13px;color:#b8c1d3}#game{position:relative;flex:1;min-height:240px;border:2px solid #66758d;border-radius:14px;overflow:hidden;background:#172c36}
-canvas{width:100%;height:100%;display:block;image-rendering:pixelated}
-#hud{display:flex;justify-content:space-between;gap:8px;font-size:13px} .stat{flex:1;background:#202d41;border-radius:9px;padding:7px}
-#controls{display:flex;justify-content:space-between;align-items:end;gap:12px;min-height:130px}
-#joy{width:122px;height:122px;border-radius:50%;background:#26364d;border:2px solid #62748d;position:relative;touch-action:none;flex:none}
-#knob{position:absolute;width:48px;height:48px;border-radius:50%;background:#a9b8ca;left:35px;top:35px;opacity:.85}
-.actions{display:grid;grid-template-columns:repeat(2,minmax(70px,1fr));gap:8px}
-.actions button{height:54px;min-width:76px;touch-action:none}
-#hint{font-size:11px;color:#9eacc0;text-align:center}
-@media(min-width:700px){#controls{min-height:120px}#joy{width:110px;height:110px}#knob{left:29px;top:29px}}
-</style></head>
-<body><div id="app">
-<header><div><h1>❄ CHRISTMAS CHAOS</h1><small>The Feast of Everwinter · Co-op prototype</small></div><div id="roleTag" class="panel">Sin conectar</div></header>
-<div id="connect" class="panel">
-  <button id="create">Crear sala</button><input id="room" placeholder="Código de sala" maxlength="12" autocapitalize="characters">
-  <button id="join">Unirse</button><span id="status">Conecta dos teléfonos con el mismo código.</span>
-</div>
-<div id="hud"><div class="stat">❤️ Tú: <b id="hp1">100</b></div><div class="stat">⚡ Talha: <b id="hp2">100</b></div><div class="stat">👹 Guardián: <b id="bossHp">300</b></div></div>
-<div id="game"><canvas id="c"></canvas></div>
-<div id="controls"><div><div id="joy"><div id="knob"></div></div><div id="hint">Arrastra para moverte</div></div><div class="actions"><button id="attack">⚔ ATACAR</button><button id="dodge">💨 ESQUIVAR</button><button id="special">✨ ESPECIAL</button><button id="guard">🛡 DEFENDER</button></div></div>
-<div id="hint">Prototipo: usa Crear sala en un teléfono y comparte el código con el otro.</div>
-</div>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Christmas Chaos - Multiplayer Test</title>
+
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script>
-(()=>{
-const canvas=document.getElementById('c'),ctx=canvas.getContext('2d');let W=800,H=480;
-function resize(){const r=canvas.getBoundingClientRect();canvas.width=Math.max(1,Math.floor(r.width*devicePixelRatio));canvas.height=Math.max(1,Math.floor(r.height*devicePixelRatio));ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0)}
-new ResizeObserver(resize).observe(canvas);
-const $=id=>document.getElementById(id);let peer=null,conn=null,host=false,role=0,connected=false;
-let players=[{x:260,y:250,hp:100,face:1,attack:0,dodge:0,special:0},{x:520,y:250,hp:100,face:-1,attack:0,dodge:0,special:0}],boss={x:400,y:130,hp:300,flash:0,wind:0},keys={x:0,y:0},guarding=false,last=0,sendAt=0,roomCode='';
-function status(s){$('status').textContent=s}
-function setRole(r){role=r;$('roleTag').textContent=r===0?'BERSERKER · NARANJA':'MAGE · RAYO';}
-function send(type,data={}){if(conn&&conn.open)conn.send({type,...data})}
-function sync(){send('state',{players,boss})}
-function setupPeer(id){peer=new Peer(id);peer.on('open',()=>{roomCode=id;$('room').value=id;status('Sala lista. Comparte el código: '+id)});peer.on('connection',c=>{if(!host)return;conn=c;wire();});peer.on('error',e=>status('Conexión: '+e.type+'. Reintenta o crea otra sala.'))}
-function wire(){conn.on('open',()=>{connected=true;status('¡Conectados! Derroten al Guardián.');send('hello',{role:host?0:1});});conn.on('data',m=>{if(m.type==='hello'){/* Roles are assigned locally: creator=Berserker, joiner=Mage. Do not overwrite the host role. */}if(m.type==='input'&&host){players[1].x=m.x;players[1].y=m.y;players[1].face=m.face;if(m.action==='attack')damageBoss(12);if(m.action==='special')damageBoss(35);if(m.action==='dodge')players[1].dodge=18;if(m.action==='guard')players[1].guard=18;}if(m.type==='state'&&!host){players=m.players;boss=m.boss;}});conn.on('close',()=>{connected=false;status('El otro jugador se desconectó.');});}
-$('create').onclick=()=>{if(!window.Peer){status('No se pudo cargar la conexión online.');return}host=true;setRole(0);const id='cc-'+Math.random().toString(36).slice(2,8);setupPeer(id);};
-$('join').onclick=()=>{const id=$('room').value.trim();if(!id){status('Escribe el código de sala.');return}if(!window.Peer){status('No se pudo cargar la conexión online.');return}host=false;setRole(1);peer=new Peer();peer.on('open',()=>{conn=peer.connect(id,{reliable:true});wire()});peer.on('error',e=>status('No se pudo entrar: '+e.type));};
-function damageBoss(n){if(!host)return;boss.hp=Math.max(0,boss.hp-n);boss.flash=10;}
-function act(a){if(role===0){if(a==='attack')damageBoss(15);if(a==='special'&&players[0].special<=0){damageBoss(40);players[0].special=240}if(a==='dodge')players[0].dodge=18;if(a==='guard')players[0].guard=18;}else{send('input',{x:players[1].x,y:players[1].y,face:players[1].face,action:a});if(a==='special')players[1].special=240;}}
-['attack','dodge','special','guard'].forEach(a=>$(a).addEventListener('pointerdown',e=>{e.preventDefault();act(a)}));
-const joy=$('joy'),knob=$('knob');let joyId=null;
-joy.addEventListener('pointerdown',e=>{joyId=e.pointerId;joy.setPointerCapture(joyId);moveJoy(e)});
-joy.addEventListener('pointermove',e=>{if(e.pointerId===joyId)moveJoy(e)});
-function moveJoy(e){const r=joy.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),d=Math.hypot(dx,dy),m=Math.min(38,d),a=Math.atan2(dy,dx);keys.x=Math.cos(a)*m/38;keys.y=Math.sin(a)*m/38;knob.style.left=(35+keys.x*28)+'px';knob.style.top=(35+keys.y*28)+'px'}
-function endJoy(){joyId=null;keys.x=keys.y=0;knob.style.left='35px';knob.style.top='35px'}joy.addEventListener('pointerup',endJoy);joy.addEventListener('pointercancel',endJoy);
-function update(dt){const p=players[role];p.x=Math.max(35,Math.min(765,p.x+keys.x*dt*.19));p.y=Math.max(35,Math.min(445,p.y+keys.y*dt*.19));if(Math.abs(keys.x)>.1)p.face=Math.sign(keys.x);p.attack=Math.max(0,p.attack-dt*.04);p.dodge=Math.max(0,p.dodge-dt*.04);p.special=Math.max(0,p.special-dt*.04);
-if(role===1&&connected){if(performance.now()-sendAt>50){send('input',{x:p.x,y:p.y,face:p.face});sendAt=performance.now()}}
-if(host){let dx=players[0].x-boss.x,dy=players[0].y-boss.y,d=Math.hypot(dx,dy)||1;boss.x+=dx/d*dt*.018;boss.y+=dy/d*dt*.018;boss.wind+=dt;if(boss.wind>2100){boss.wind=0;players.forEach((q,i)=>{if(Math.hypot(q.x-boss.x,q.y-boss.y)<100&&q.dodge<=0&&q.guard<=0)q.hp=Math.max(0,q.hp-12)})}if(boss.flash>0)boss.flash-=dt*.05;if(performance.now()-sendAt>50){sync();sendAt=performance.now()}}}
-function draw(){ctx.clearRect(0,0,W,H);ctx.fillStyle='#1a3540';ctx.fillRect(0,0,W,H);ctx.strokeStyle='#31515a';ctx.lineWidth=2;for(let x=0;x<W;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}for(let y=0;y<H;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
-ctx.fillStyle='#d5e9ed';for(let i=0;i<45;i++){let x=(i*137)%W,y=(i*83)%H;ctx.fillRect(x,y,3,3)}
-// boss telegraph
-if(boss.wind>1500){ctx.strokeStyle='rgba(255,90,70,.6)';ctx.lineWidth=5;ctx.beginPath();ctx.arc(boss.x,boss.y,100,0,Math.PI*2);ctx.stroke()}
-ctx.fillStyle=boss.flash>0?'#fff':'#8b4654';ctx.beginPath();ctx.arc(boss.x,boss.y,38,0,Math.PI*2);ctx.fill();ctx.fillStyle='#f7d6c4';ctx.fillRect(boss.x-17,boss.y-7,9,8);ctx.fillRect(boss.x+8,boss.y-7,9,8);ctx.fillStyle='#f4d6a0';ctx.fillRect(boss.x-45,boss.y-57,90,7);ctx.fillStyle='#e85d63';ctx.fillRect(boss.x-45,boss.y-57,90*Math.max(0,boss.hp/300),7);
-players.forEach((p,i)=>{ctx.fillStyle=i===0?'#e78b42':'#b54b72';ctx.beginPath();ctx.arc(p.x,p.y,18,0,Math.PI*2);ctx.fill();ctx.fillStyle=i===0?'#ffd18a':'#f4d9f0';ctx.fillRect(p.x-9,p.y-27,18,8);ctx.fillStyle='#fff';ctx.font='13px system-ui';ctx.textAlign='center';ctx.fillText(i===0?'BERSERKER':'MAGE',p.x,p.y+34);if(p.dodge>0){ctx.strokeStyle='#fff';ctx.beginPath();ctx.arc(p.x,p.y,28,0,Math.PI*2);ctx.stroke()}});
-ctx.fillStyle='#fff';ctx.font='16px system-ui';ctx.textAlign='left';ctx.fillText('THE FROST GUARDIAN',18,28);
-$('hp1').textContent=players[0].hp;$('hp2').textContent=players[1].hp;$('bossHp').textContent=boss.hp;
-if(boss.hp<=0){ctx.fillStyle='rgba(5,10,20,.75)';ctx.fillRect(0,0,W,H);ctx.fillStyle='#ffe2a6';ctx.font='bold 34px system-ui';ctx.textAlign='center';ctx.fillText('GUARDIAN DEFEATED!',W/2,H/2);ctx.font='18px system-ui';ctx.fillText('¡El camino al festín está abierto!',W/2,H/2+35)}
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #101522;
+  color: #f5f0e8;
+  font-family: system-ui, Arial, sans-serif;
+  padding: 16px;
 }
-function loop(t){let dt=Math.min(40,t-last||16);last=t;update(dt);draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+
+main {
+  max-width: 650px;
+  margin: auto;
+}
+
+h1 {
+  text-align: center;
+  color: #f4c879;
+  font-size: 25px;
+}
+
+.subtitle {
+  text-align: center;
+  color: #aab7ca;
+  margin-bottom: 24px;
+}
+
+.panel {
+  background: #1b2639;
+  border: 1px solid #394b65;
+  border-radius: 14px;
+  padding: 16px;
+  margin-bottom: 14px;
+}
+
+h2 { font-size: 17px; }
+
+input, button {
+  font: inherit;
+  padding: 12px;
+  border-radius: 9px;
+}
+
+input {
+  background: #101b2c;
+  border: 1px solid #526580;
+  color: white;
+  width: 100%;
+  margin: 8px 0;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+button {
+  background: #a45c36;
+  color: white;
+  border: 0;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: .35;
+  cursor: not-allowed;
+}
+
+.primary {
+  width: 100%;
+  margin: 5px 0;
+}
+
+.secondary {
+  background: #34465e;
+}
+
+#status {
+  padding: 12px;
+  border-radius: 9px;
+  background: #101b2c;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  background: #8995a6;
+  border-radius: 50%;
+  margin-right: 8px;
+}
+
+.dot.ok { background: #48d597; }
+.dot.wait { background: #e8b94c; }
+.dot.error { background: #ed6565; }
+
+#roomDisplay {
+  font-size: 25px;
+  font-weight: bold;
+  color: #f4c879;
+  letter-spacing: 4px;
+  text-align: center;
+  margin: 12px;
+}
+
+.players {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.player {
+  text-align: center;
+  padding: 14px 5px;
+  border-radius: 10px;
+  background: #111b2b;
+}
+
+.berserker { color: #f49a42; }
+.mage { color: #e15b78; }
+
+#arena {
+  width: 100%;
+  display: block;
+  border-radius: 10px;
+  background: #172d39;
+  border: 1px solid #526580;
+  touch-action: manipulation;
+}
+
+.pad {
+  display: grid;
+  grid-template-columns: repeat(3, 65px);
+  justify-content: center;
+  gap: 7px;
+  margin: 15px auto;
+}
+
+.pad button {
+  height: 55px;
+  font-size: 23px;
+  background: #354c67;
+}
+
+.pad .empty { visibility: hidden; }
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  text-align: center;
+}
+
+.stat {
+  background: #111b2b;
+  padding: 10px 3px;
+  border-radius: 9px;
+}
+
+.stat small {
+  display: block;
+  color: #aab7ca;
+  font-size: 11px;
+}
+
+.stat b { font-size: 19px; }
+
+#log {
+  font-size: 12px;
+  color: #aab7ca;
+  min-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+footer {
+  text-align: center;
+  color: #8796aa;
+  font-size: 11px;
+  padding: 15px;
+}
+</style>
+</head>
+
+<body>
+<main>
+
+<h1>❄ CHRISTMAS CHAOS ❄</h1>
+<div class="subtitle">The Feast of Everwinter</div>
+
+<section class="panel">
+  <h2>01 · Multiplayer Connection</h2>
+
+  <div id="status">
+    <span id="dot" class="dot"></span>
+    <span id="statusText">Esperando...</span>
+  </div>
+
+  <button class="primary" id="create">
+    CREAR SALA · BERSERKER
+  </button>
+
+  <div id="roomDisplay"></div>
+
+  <button class="primary secondary" id="copy" disabled>
+    COPIAR CÓDIGO
+  </button>
+
+  <hr style="border-color:#394b65;margin:18px 0">
+
+  <input id="roomInput"
+    placeholder="INTRODUCIR CÓDIGO"
+    maxlength="9">
+
+  <button class="primary" id="join">
+    UNIRSE · MAGE
+  </button>
+</section>
+
+<section class="panel">
+  <h2>02 · Jugadores</h2>
+
+  <div class="players">
+    <div class="player">
+      <b class="berserker">⚔ BERSERKER</b>
+      <div id="hostState">Sin conectar</div>
+    </div>
+
+    <div class="player">
+      <b class="mage">⚡ MAGE</b>
+      <div id="guestState">Sin conectar</div>
+    </div>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>03 · Sincronización en tiempo real</h2>
+
+  <canvas id="arena" width="600" height="300"></canvas>
+
+  <div class="pad">
+    <span class="empty"></span>
+    <button data-dir="up" disabled>↑</button>
+    <span class="empty"></span>
+
+    <button data-dir="left" disabled>←</button>
+    <button data-dir="down" disabled>↓</button>
+    <button data-dir="right" disabled>→</button>
+  </div>
+
+  <p style="text-align:center;color:#aab7ca;font-size:12px">
+    Mueve tu personaje. El otro teléfono debe ver el movimiento.
+  </p>
+</section>
+
+<section class="panel">
+  <h2>04 · Prueba de comunicación</h2>
+
+  <button id="test" class="primary" disabled>
+    ENVIAR MENSAJE DE PRUEBA
+  </button>
+
+  <div class="stats">
+    <div class="stat">
+      <small>Enviados</small>
+      <b id="sent">0</b>
+    </div>
+    <div class="stat">
+      <small>Recibidos</small>
+      <b id="received">0</b>
+    </div>
+    <div class="stat">
+      <small>Latencia</small>
+      <b id="latency">--</b>
+    </div>
+  </div>
+
+  <p id="log">Todavía no hay mensajes.</p>
+</section>
+
+<button class="primary secondary" onclick="location.reload()">
+  REINICIAR PRUEBA
+</button>
+
+<footer>
+  Christmas Chaos · Multiplayer Engine Test v0.1
+</footer>
+
+</main>
+
+<script>
+(() => {
+"use strict";
+
+// =====================================
+// CONFIGURATION
+// =====================================
+
+const PROTOCOL = 1;
+
+const PEER_OPTIONS = {
+  debug: 1,
+  config: {
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun.cloudflare.com:3478" }
+    ]
+  }
+};
+
+const $ = id => document.getElementById(id);
+
+// =====================================
+// NETWORK STATE
+// =====================================
+
+let peer = null;
+let conn = null;
+
+let localRole = null;
+let remoteRole = null;
+
+let connected = false;
+
+let handshake = {
+  helloSent: false,
+  helloReceived: false,
+  ackReceived: false
+};
+
+let handshakeTimer = null;
+let pingTimer = null;
+let healthTimer = null;
+
+let latency = null;
+let lastPacketAt = 0;
+
+let sentCount = 0;
+let receivedCount = 0;
+
+// =====================================
+// PLAYER POSITIONS
+// =====================================
+
+const positions = {
+  berserker: { x: 145, y: 150 },
+  mage: { x: 455, y: 150 }
+};
+
+const WORLD = {
+  width: 600,
+  height: 300
+};
+
+// =====================================
+// UI
+// =====================================
+
+function status(message, type = "wait") {
+  $("statusText").textContent = message;
+  $("dot").className = "dot " + type;
+}
+
+function updateUI() {
+  $("hostState").textContent =
+    localRole === "berserker" || remoteRole === "berserker"
+      ? "Identificado"
+      : "Esperando";
+
+  $("guestState").textContent =
+    localRole === "mage" || remoteRole === "mage"
+      ? "Identificado"
+      : "Esperando";
+
+  $("test").disabled = !connected;
+
+  document.querySelectorAll("[data-dir]").forEach(button => {
+    button.disabled = !connected;
+  });
+
+  $("sent").textContent = sentCount;
+  $("received").textContent = receivedCount;
+  $("latency").textContent =
+    latency === null ? "--" : latency + " ms";
+}
+
+function log(message) {
+  $("log").textContent = message;
+}
+
+// =====================================
+// PEERJS
+// =====================================
+
+function createPeer(id) {
+  return id
+    ? new Peer(id, PEER_OPTIONS)
+    : new Peer(undefined, PEER_OPTIONS);
+}
+
+function explainError(error) {
+  const messages = {
+    "peer-unavailable":
+      "No encontramos la sala. Comprueba el código y que el anfitrión siga conectado.",
+
+    "unavailable-id":
+      "Ese código ya está ocupado. Reinicia y crea otra sala.",
+
+    "network":
+      "Problema de red. Comprueba tu conexión.",
+
+    "server-error":
+      "El servidor de señalización no respondió.",
+
+    "socket-error":
+      "Error de comunicación con el servidor.",
+
+    "webrtc":
+      "No se pudo establecer el canal WebRTC. Puede ser necesario TURN."
+  };
+
+  return messages[error.type] ||
+    "Error de conexión: " + error.type;
+}
+
+function listenPeerErrors(p) {
+  p.on("error", error => {
+    console.error("PeerJS:", error);
+    status(explainError(error), "error");
+  });
+}
+
+// =====================================
+// CREATE ROOM
+// =====================================
+
+$("create").onclick = () => {
+  if (!window.Peer) {
+    status("No se pudo cargar PeerJS.", "error");
+    return;
+  }
+
+  $("create").disabled = true;
+  $("join").disabled = true;
+
+  localRole = "berserker";
+  remoteRole = "mage";
+
+  const roomId =
+    "cc-" + Math.random().toString(36).slice(2, 8);
+
+  status("Conectando al servidor de señalización...");
+
+  peer = createPeer(roomId);
+  listenPeerErrors(peer);
+
+  peer.on("open", id => {
+    $("roomDisplay").textContent = id.toUpperCase();
+    $("copy").disabled = false;
+
+    status("Sala creada. Esperando a Mage...", "wait");
+  });
+
+  peer.on("connection", connection => {
+    if (conn && conn.open) {
+      connection.close();
+      return;
+    }
+
+    attachConnection(connection);
+  });
+};
+
+// =====================================
+// JOIN ROOM
+// =====================================
+
+$("join").onclick = () => {
+  if (!window.Peer) {
+    status("No se pudo cargar PeerJS.", "error");
+    return;
+  }
+
+  const roomId =
+    $("roomInput").value.trim().toLowerCase();
+
+  if (!/^cc-[a-z0-9]{6}$/.test(roomId)) {
+    status("Código incorrecto. Ejemplo: cc-a1b2c3", "error");
+    return;
+  }
+
+  $("create").disabled = true;
+  $("join").disabled = true;
+
+  localRole = "mage";
+  remoteRole = "berserker";
+
+  status("Buscando la sala " + roomId + "...", "wait");
+
+  peer = createPeer();
+  listenPeerErrors(peer);
+
+  peer.on("open", () => {
+    const connection = peer.connect(roomId, {
+      reliable: true,
+      serialization: "json"
+    });
+
+    attachConnection(connection);
+  });
+};
+
+// =====================================
+// CONNECTION HANDSHAKE
+// =====================================
+
+function attachConnection(connection) {
+  conn = connection;
+
+  handshake = {
+    helloSent: false,
+    helloReceived: false,
+    ackReceived: false
+  };
+
+  status("Canal abierto. Verificando identidades...", "wait");
+
+  connection.on("open", () => {
+    sendRaw({
+      type: "hello",
+      role: localRole
+    });
+
+    handshake.helloSent = true;
+
+    handshakeTimer = setTimeout(() => {
+      if (!connected) {
+        status(
+          "No se completó la confirmación entre jugadores.",
+          "error"
+        );
+        connection.close();
+      }
+    }, 10000);
+  });
+
+  connection.on("data", handleMessage);
+
+  connection.on("close", () => {
+    disconnect("El otro jugador se desconectó.");
+  });
+
+  connection.on("error", error => {
+    console.error("DataConnection:", error);
+    disconnect("Error en el canal de datos.");
+  });
+}
+
+function sendRaw(message) {
+  if (!conn || !conn.open) return false;
+
+  conn.send({
+    protocol: PROTOCOL,
+    ...message
+  });
+
+  return true;
+}
+
+function handleMessage(message) {
+  if (!message || message.protocol !== PROTOCOL) {
+    return;
+  }
+
+  lastPacketAt = Date.now();
+
+  switch (message.type) {
+
+    case "hello":
+
+      if (message.role !== remoteRole) {
+        status("Identidad de jugador incorrecta.", "error");
+        conn.close();
+        return;
+      }
+
+      handshake.helloReceived = true;
+
+      sendRaw({
+        type: "ack",
+        role: localRole
+      });
+
+      checkHandshake();
+      break;
+
+    case "ack":
+
+      if (message.role !== remoteRole) {
+        status("Confirmación de identidad incorrecta.", "error");
+        conn.close();
+        return;
+      }
+
+      handshake.ackReceived = true;
+
+      checkHandshake();
+      break;
+
+    case "position":
+
+      if (!connected || message.role !== remoteRole) return;
+
+      if (!Number.isFinite(message.x) ||
+          !Number.isFinite(message.y)) return;
+
+      positions[remoteRole].x =
+        Math.max(15, Math.min(585, message.x));
+
+      positions[remoteRole].y =
+        Math.max(15, Math.min(285, message.y));
+
+      break;
+
+    case "test":
+
+      if (!connected || message.from !== remoteRole) return;
+
+      receivedCount++;
+      updateUI();
+
+      log("Mensaje recibido de " +
+          message.from.toUpperCase() +
+          " · Número " + message.number);
+
+      break;
+
+    case "ping":
+
+      sendRaw({
+        type: "pong",
+        sentAt: message.sentAt
+      });
+
+      break;
+
+    case "pong":
+
+      if (Number.isFinite(message.sentAt)) {
+        latency = Math.max(0, Date.now() - message.sentAt);
+        updateUI();
+      }
+
+      break;
+  }
+}
+
+// =====================================
+// CONFIRM BOTH PLAYERS
+// =====================================
+
+function checkHandshake() {
+  if (
+    handshake.helloSent &&
+    handshake.helloReceived &&
+    handshake.ackReceived &&
+    !connected
+  ) {
+    connected = true;
+
+    clearTimeout(handshakeTimer);
+
+    lastPacketAt = Date.now();
+
+    status(
+      "¡CONEXIÓN CONFIRMADA! Berserker y Mage están conectados.",
+      "ok"
+    );
+
+    log("Canal de datos bidireccional establecido.");
+
+    updateUI();
+    sendPosition();
+
+    startHeartbeat();
+  }
+}
+
+// =====================================
+// HEARTBEAT AND LATENCY
+// =====================================
+
+function startHeartbeat() {
+  clearInterval(pingTimer);
+  clearInterval(healthTimer);
+
+  pingTimer = setInterval(() => {
+    if (!connected) return;
+
+    sendRaw({
+      type: "ping",
+      sentAt: Date.now()
+    });
+
+  }, 2000);
+
+  healthTimer = setInterval(() => {
+    if (!connected) return;
+
+    if (Date.now() - lastPacketAt > 10000) {
+      status("Canal abierto, pero no recibimos respuestas recientes.", "error");
+    }
+
+  }, 3000);
+}
+
+// =====================================
+// POSITION SYNCHRONIZATION
+// =====================================
+
+function sendPosition() {
+  if (!connected) return;
+
+  const p = positions[localRole];
+
+  sendRaw({
+    type: "position",
+    role: localRole,
+    x: p.x,
+    y: p.y
+  });
+}
+
+function movePlayer(direction) {
+  if (!connected) return;
+
+  const p = positions[localRole];
+  const step = 18;
+
+  if (direction === "up") p.y -= step;
+  if (direction === "down") p.y += step;
+  if (direction === "left") p.x -= step;
+  if (direction === "right") p.x += step;
+
+  p.x = Math.max(15, Math.min(585, p.x));
+  p.y = Math.max(15, Math.min(285, p.y));
+
+  sendPosition();
+}
+
+document.querySelectorAll("[data-dir]").forEach(button => {
+  button.addEventListener("click", () => {
+    movePlayer(button.dataset.dir);
+  });
+});
+
+// =====================================
+// BIDIRECTIONAL MESSAGE TEST
+// =====================================
+
+$("test").onclick = () => {
+  if (!connected) return;
+
+  sentCount++;
+
+  const success = sendRaw({
+    type: "test",
+    from: localRole,
+    number: sentCount
+  });
+
+  if (!success) {
+    sentCount--;
+    return;
+  }
+
+  updateUI();
+  log("Mensaje enviado. Esperando confirmación...");
+};
+
+// =====================================
+// COPY ROOM CODE
+// =====================================
+
+$("copy").onclick = async () => {
+  const code = $("roomDisplay").textContent.toLowerCase();
+
+  if (!code) return;
+
+  try {
+    await navigator.clipboard.writeText(code);
+    status("Código copiado: " + code, "ok");
+  } catch {
+    window.prompt("Copia este código:", code);
+  }
+};
+
+// =====================================
+// DISCONNECT
+// =====================================
+
+function disconnect(message) {
+  connected = false;
+
+  clearTimeout(handshakeTimer);
+  clearInterval(pingTimer);
+  clearInterval(healthTimer);
+
+  status(message, "error");
+  updateUI();
+}
+
+// =====================================
+// RENDER TEST ARENA
+// =====================================
+
+const canvas = $("arena");
+const ctx = canvas.getContext("2d");
+
+function drawPlayer(x, y, color, aura, label) {
+  ctx.save();
+
+  ctx.shadowColor = aura;
+  ctx.shadowBlur = 18;
+
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, 15, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.shadowBlur = 0;
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 12px system-ui";
+  ctx.textAlign = "center";
+  ctx.fillText(label, x, y + 34);
+
+  ctx.restore();
+}
+
+function render() {
+  ctx.clearRect(0, 0, WORLD.width, WORLD.height);
+
+  ctx.fillStyle = "#172d39";
+  ctx.fillRect(0, 0, 600, 300);
+
+  ctx.strokeStyle = "#294653";
+  ctx.lineWidth = 1;
+
+  for (let x = 0; x < 600; x += 40) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 300);
+    ctx.stroke();
+  }
+
+  for (let y = 0; y < 300; y += 40) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(600, y);
+    ctx.stroke();
+  }
+
+  drawPlayer(
+    positions.berserker.x,
+    positions.berserker.y,
+    "#e78b42",
+    "#ff8a24",
+    "BERSERKER"
+  );
+
+  drawPlayer(
+    positions.mage.x,
+    positions.mage.y,
+    "#bd4565",
+    "#d51e48",
+    "MAGE"
+  );
+
+  requestAnimationFrame(render);
+}
+
+updateUI();
+render();
+
 })();
-</script></body></html>
+</script>
+</body>
+</html>
